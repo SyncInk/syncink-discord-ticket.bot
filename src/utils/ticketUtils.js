@@ -29,12 +29,12 @@ function renderTicketOpeningMessage(template, guildName, targetUserId, staffPing
 }
 
 function getFrontendUrl() {
-    let url = process.env.FRONTEND_URL || global.frontendUrl || process.env.DASHBOARD_URL || 'https://www.syncink.site/dashboard/tickets';
+    let url = process.env.FRONTEND_URL || global.frontendUrl || process.env.DASHBOARD_URL || 'https://syncink.site/dashboard/tickets';
     if (typeof url === 'string') {
-        url = url.trim().replace(/\/+$/, '');
+        url = url.trim().replace(/\/+$/, '').replace('://www.syncink.site', '://syncink.site');
     }
-    if (!url || url.includes('railway.app')) {
-        url = 'https://www.syncink.site/dashboard/tickets';
+    if (!url || url.includes('railway.app') || url.includes('onrender.com')) {
+        url = 'https://syncink.site/dashboard/tickets';
     }
     return url;
 }

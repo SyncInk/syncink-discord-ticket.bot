@@ -546,6 +546,31 @@ async function initDashboard(client) {
         });
     });
 
+    const resolveTicketRedirectUri = (req) => {
+        const rawHost = (req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        const hostName = rawHost.split(':')[0].toLowerCase();
+        if (hostName === 'localhost' || hostName === '127.0.0.1') {
+            const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+            return `${proto}://${rawHost}/api/auth/callback`;
+        }
+        const configured = (process.env.DISCORD_REDIRECT_URI || '').trim();
+        if (configured && !configured.includes('onrender.com') && !configured.includes('localhost')) {
+            return configured;
+        }
+        if (hostName && hostName.endsWith('syncink.site')) {
+            return `https://${hostName}/api/auth/callback`;
+        }
+        return 'https://ticket.syncink.site/api/auth/callback';
+    };
+
+    const normalizeFrontendBase = (rawUrl) => {
+        let base = (rawUrl || 'https://syncink.site/dashboard/tickets').toString().trim().replace(/\/+$/, '');
+        if (!base || base.includes('railway.app') || base.includes('syncink-discord-ticket-bot.vercel.app') || base.includes('onrender.com')) {
+            return 'https://syncink.site/dashboard/tickets';
+        }
+        return base.replace('://www.syncink.site', '://syncink.site');
+    };
+
     app.get('/api/auth/login', (req, res) => {
         if (req.query.redirect) {
             req.session.returnTo = req.query.redirect;
@@ -554,18 +579,15 @@ async function initDashboard(client) {
             });
         }
         const clientId = process.env.DISCORD_CLIENT_ID || client.user.id;
-        const redirectUri = encodeURIComponent(
-            process.env.DISCORD_REDIRECT_URI || 'http://localhost:3000/api/auth/callback'
-        );
+        const redirectUri = encodeURIComponent(resolveTicketRedirectUri(req));
         const url = `https://discord.com/api/oauth2/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=code&scope=identify%20guilds`;
         res.redirect(url);
     });
 
     app.get('/api/auth/callback', async (req, res) => {
-        let frontendBase = (process.env.FRONTEND_URL || global.frontendUrl || 'https://www.syncink.site/dashboard/tickets').replace(/\/+$/, '');
-        if (frontendBase.includes('railway.app') || frontendBase.includes('syncink-discord-ticket-bot.vercel.app')) {
-            frontendBase = 'https://www.syncink.site/dashboard/tickets';
-        }
+        const frontendBase = normalizeFrontendBase(
+            process.env.FRONTEND_URL || global.frontendUrl || 'https://syncink.site/dashboard/tickets'
+        );
         if (!req.query.code) {
             return res.redirect(frontendBase ? `${frontendBase}` : '/dashboard/tickets');
         }
@@ -578,7 +600,7 @@ async function initDashboard(client) {
                     client_secret: process.env.DISCORD_CLIENT_SECRET,
                     grant_type: 'authorization_code',
                     code: req.query.code,
-                    redirect_uri: process.env.DISCORD_REDIRECT_URI || 'http://localhost:3000/api/auth/callback'
+                    redirect_uri: resolveTicketRedirectUri(req)
                 }),
                 {
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
@@ -647,13 +669,10 @@ async function initDashboard(client) {
 
             req.session.save((saveErr) => {
                 if (saveErr) console.error('[DASHBOARD] Session save error:', saveErr);
-                let target = req.session?.returnTo || frontendBase || 'https://www.syncink.site/dashboard/tickets';
+                let target = normalizeFrontendBase(
+                    req.session?.returnTo || frontendBase || 'https://syncink.site/dashboard/tickets'
+                );
                 delete req.session.returnTo;
-
-                // Eliminate any legacy railway links
-                if (target.includes('railway.app')) {
-                    target = 'https://www.syncink.site/dashboard/tickets';
-                }
 
                 // Strictly strip /servers, /login, and trailing slashes so users never hit 404/blank routes
                 target = target.replace(/\/+$/, '');
@@ -661,17 +680,17 @@ async function initDashboard(client) {
                 target = target.replace(/\/servers\/?$/, '');
                 target = target.replace(/\/login\/?$/, '');
 
-                if (target === 'https://www.syncink.site' || target === 'http://www.syncink.site') {
-                    target = 'https://www.syncink.site/dashboard/tickets';
+                if (target === 'https://syncink.site' || target === 'http://syncink.site') {
+                    target = 'https://syncink.site/dashboard/tickets';
                 }
 
                 if (!target || !target.startsWith('http')) {
-                    target = 'https://www.syncink.site/dashboard/tickets';
+                    target = 'https://syncink.site/dashboard/tickets';
                 }
 
                 // If redirecting to an external frontend (like syncink.site or vercel.app), pass session token so client can store it
                 try {
-                    const parsedUrl = new URL(target, 'https://www.syncink.site');
+                    const parsedUrl = new URL(target, 'https://syncink.site');
                     if (req.sessionID) {
                         parsedUrl.searchParams.set('token', req.sessionID);
                     }
@@ -685,7 +704,7 @@ async function initDashboard(client) {
             });
         } catch (error) {
             console.error('[DASHBOARD AUTH ERROR]', error.response?.data || error.message);
-            return res.redirect(frontendBase ? `${frontendBase}?error=auth_failed` : 'https://www.syncink.site/dashboard/tickets?error=auth_failed');
+            return res.redirect(frontendBase ? `${frontendBase}?error=auth_failed` : 'https://syncink.site/dashboard/tickets?error=auth_failed');
         }
     });
 
@@ -748,13 +767,12 @@ async function initDashboard(client) {
     });
 
     app.get('/api/auth/logout', (req, res) => {
-        let frontendBase = (req.query.redirect || req.session?.returnTo || process.env.FRONTEND_URL || global.frontendUrl || 'https://www.syncink.site/dashboard/tickets').replace(/\/+$/, '');
-        if (frontendBase.includes('railway.app') || frontendBase.includes('syncink-discord-ticket-bot.vercel.app')) {
-            frontendBase = 'https://www.syncink.site/dashboard/tickets';
-        }
+        let frontendBase = normalizeFrontendBase(
+            req.query.redirect || req.session?.returnTo || process.env.FRONTEND_URL || global.frontendUrl || 'https://syncink.site/dashboard/tickets'
+        );
         frontendBase = frontendBase.replace(/\/dashboard\/tickets\/servers\/?$/, '/dashboard/tickets').replace(/\/servers\/?$/, '');
         req.session.destroy(() => {
-            const redirectUrl = frontendBase ? frontendBase : 'https://www.syncink.site/dashboard/tickets';
+            const redirectUrl = frontendBase ? frontendBase : 'https://syncink.site/dashboard/tickets';
             res.redirect(redirectUrl);
         });
     });
@@ -1332,9 +1350,9 @@ async function initDashboard(client) {
         res.status(404).json({ error: 'API endpoint not found' });
     });
 
-    // Redirect all non-API web traffic directly to the main Vercel website
+    // Redirect all non-API web traffic directly to the main website
     app.use((req, res) => {
-        res.redirect(302, 'https://www.syncink.site/dashboard/tickets');
+        res.redirect(302, 'https://syncink.site/dashboard/tickets');
     });
 
     const PORT = process.env.PORT || 3000;
