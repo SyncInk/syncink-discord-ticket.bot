@@ -1346,7 +1346,7 @@ async function initDashboard(client) {
     });
 
     // For unmatched API routes, return 404 JSON, NEVER redirect to HTML website!
-    app.all('/api/*', (req, res) => {
+    app.use('/api', (req, res) => {
         res.status(404).json({ error: 'API endpoint not found' });
     });
 
